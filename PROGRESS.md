@@ -16,3 +16,10 @@ After a successful Actions run, download the CAR-Turnip-Baseline artifact and ex
 
 Build command: bash tools/build.sh
 Output: ~/car-turnip-work/out/
+
+## Stage 2 — FrameGuard pipeline timing (0.2)
+
+- Source patch applies to pinned Mesa base only; instruments individual graphics and compute pipeline creation. `CAR_FRAMEGUARD=1` before the first pipeline call enables monotonic CPU timing. Default off; log only calls >=8 ms, at most 128 messages per loaded driver instance, shared across threads and pipeline types.
+- No changes to Vulkan results, feature bits, synchronization, shader generation or GMEM. This is diagnostic work, not a stall fix or measured optimization.
+- CI will verify patch application, compile ARM64 and retain original packaging gates plus a diagnostic marker, patched source tree/archive and license notices. CI and physical tests pending at commit time.
+- CacheFusion, TileSense, StateZero, MemoryFlow, ShaderDNA, ThermalBalance, RSX Direct: not implemented in this repository yet.

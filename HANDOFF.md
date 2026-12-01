@@ -1,0 +1,7 @@
+# CAR Turnip handoff
+
+Baseline 0.1: Actions run 46643321368 passed; import candidate and SHA in PROGRESS.md. Keep it as rollback. Exact KIMCHI R8 patches not recovered. No physical device results.
+
+Stage 2: FrameGuard source patch for pinned Mesa base. Existing Actions workflow remains cloud-only; push triggers build. Download CAR-Turnip-FrameGuard artifact only after successful gates; inner CAR_Turnip_0.2_FrameGuard.zip is the import file, retain license/source artifacts. Check SHA-256 sidecar. Build logs and patched source archive record provenance.
+
+A/B: emulator must set CAR_FRAMEGUARD=1 (or unset/0 for control) in its process before first pipeline creation; restart app for each setting. Do not expect shell environment to propagate to Android app. Filter logcat for CAR-FrameGuard; elapsed_ns is CPU wall time, not GPU duration or FPS. Logs limited to first 128 slow pipelines. Confirm app can enable flag; measure cold/warm runs on POCO F6. Next: queue/present/wait timing, then CacheFusion based on measurements. No performance claims before device tests.

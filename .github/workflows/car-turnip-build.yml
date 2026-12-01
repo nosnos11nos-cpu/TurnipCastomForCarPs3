@@ -6,6 +6,7 @@ on:
       - '.github/workflows/car-turnip-build.yml'
       - 'tools/build.sh'
       - 'tools/package.py'
+      - 'patches/**'
 permissions:
   contents: read
 concurrency:
@@ -32,11 +33,13 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: CAR-Turnip-Baseline
+          name: CAR-Turnip-FrameGuard
           path: |
-            ~/car-turnip-work/out/CAR_Turnip_0.1_Baseline.zip
-            ~/car-turnip-work/out/CAR_Turnip_0.1_Baseline.zip.sha256
+            ~/car-turnip-work/out/CAR_Turnip_0.2_FrameGuard.zip
+            ~/car-turnip-work/out/CAR_Turnip_0.2_FrameGuard.zip.sha256
             ~/car-turnip-work/out/baseline-audit.json
+            ~/car-turnip-work/out/CAR_Turnip_0.2_Licenses.zip
+            ~/car-turnip-work/out/car-source-revision.txt
           if-no-files-found: error
       - name: Upload sources and provenance
         if: success()

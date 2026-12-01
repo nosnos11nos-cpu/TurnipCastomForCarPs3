@@ -1,0 +1,80 @@
+diff --git a/src/freedreno/vulkan/tu_pipeline.cc b/src/freedreno/vulkan/tu_pipeline.cc
+--- a/src/freedreno/vulkan/tu_pipeline.cc
++++ b/src/freedreno/vulkan/tu_pipeline.cc
+@@ -16,6 +16,10 @@
+ #include "nir/nir_builder.h"
+ #include "nir/nir_serialize.h"
+ #include "spirv/nir_spirv.h"
++#include <atomic>
++#include <cstdlib>
++#include "util/log.h"
++#include "util/os_time.h"
+ #include "util/u_debug.h"
+ #include "util/mesa-sha1.h"
+ #include "util/shader_stats.h"
+@@ -33,6 +37,35 @@
+ #include "tu_pass.h"
+ #include "tu_rmv.h"
+ 
++/* CAR FrameGuard: opt-in, bounded CPU pipeline diagnostics. */
++static bool
++car_frameguard_enabled()
++{
++   static const bool enabled = [] {
++      const char *value = std::getenv("CAR_FRAMEGUARD");
++      return value && value[0] == '1' && value[1] == '\0';
++   }();
++   return enabled;
++}
++
++static void
++car_frameguard_pipeline(const char *kind, int64_t start, VkResult result)
++{
++   const int64_t elapsed = os_time_get_nano() - start;
++   if (elapsed < 8000000)
++      return;
++
++   /* Bound synchronous logging across all threads and both pipeline types. */
++   static std::atomic<unsigned> remaining{128};
++   unsigned n = remaining.load(std::memory_order_relaxed);
++   while (n && !remaining.compare_exchange_weak(n, n - 1,
++                                                std::memory_order_relaxed)) {}
++   if (n)
++      mesa_log(MESA_LOG_INFO, "CAR-FrameGuard",
++               "pipeline=%s elapsed_ns=%lld result=%d", kind,
++               (long long)elapsed, (int)result);
++}
++
+ /* Emit IB that preloads the descriptors that the shader uses */
+ 
+ static void
+@@ -4772,10 +4805,14 @@
+       VkPipelineCreateFlags2KHR flags =
+          vk_graphics_pipeline_create_flags(&pCreateInfos[i]);
+ 
++      const bool fg = car_frameguard_enabled();
++      const int64_t fg_start = fg ? os_time_get_nano() : 0;
+       VkResult result =
+          tu_graphics_pipeline_create<CHIP>(device, pipelineCache,
+                                            &pCreateInfos[i], flags,
+                                            pAllocator, &pPipelines[i]);
++      if (fg)
++         car_frameguard_pipeline("graphics", fg_start, result);
+ 
+       if (result != VK_SUCCESS) {
+          final_result = result;
+@@ -4975,10 +5012,14 @@
+       VkPipelineCreateFlags2KHR flags =
+          vk_compute_pipeline_create_flags(&pCreateInfos[i]);
+ 
++      const bool fg = car_frameguard_enabled();
++      const int64_t fg_start = fg ? os_time_get_nano() : 0;
+       VkResult result =
+          tu_compute_pipeline_create<CHIP>(device, pipelineCache,
+                                           &pCreateInfos[i], flags,
+                                           pAllocator, &pPipelines[i]);
++      if (fg)
++         car_frameguard_pipeline("compute", fg_start, result);
+       if (result != VK_SUCCESS) {
+          final_result = result;
+          pPipelines[i] = VK_NULL_HANDLE;

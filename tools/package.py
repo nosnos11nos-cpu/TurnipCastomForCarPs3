@@ -2,7 +2,9 @@
 """Static package gates, adapted from Stage 1 BuildKit. No runtime claims."""
 import hashlib, json, re, struct, subprocess, sys, zipfile
 from pathlib import Path
-so, out, commit = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+so, out, commit, patched_tree = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4]
+assert re.fullmatch("[a-f0-9]{40}", patched_tree)
+assert b"CAR-FrameGuard\x00" in so.read_bytes(), "FrameGuard diagnostic missing"
 data = so.read_bytes()
 digest = hashlib.sha256(data).hexdigest()
 assert digest != '3806560e0eb7f78f40265d6d0eb2ec26c6db62bfc7d22e43003ced250bd2f5ba', 'Original R8 forbidden'
@@ -30,9 +32,9 @@ allowed=set('libcutils.so libhardware.so liblog.so libnativewindow.so libsync.so
 assert deps and not deps-allowed, 'Unexpected dependencies: '+str(deps-allowed)
 assert not re.search(r'\((?:RPATH|RUNPATH)\)',dyn)
 assert b'FD735\x00' in data, 'Missing FD735 marker'
-meta={'schemaVersion':1,'name':'CAR Turnip 0.1 Baseline','description':'Upstream Mesa '+commit[:12]+'; device-test candidate, not KIMCHI R8 reproduction','author':'Mesa contributors / CAR project','packageVersion':'1','vendor':'Mesa','driverVersion':'26.0.0-devel','minApi':34,'libraryName':'libvulkan_freedreno.so'}
+meta={'schemaVersion':1,'name':'CAR Turnip 0.2 FrameGuard','description':'Mesa '+commit[:12]+'; opt-in pipeline timing; device-test candidate, not KIMCHI R8 reproduction','author':'Mesa contributors / CAR project','packageVersion':'2','vendor':'Mesa','driverVersion':'26.0.0-devel','minApi':34,'libraryName':'libvulkan_freedreno.so'}
 out.mkdir(parents=True,exist_ok=True)
-dst=out/'CAR_Turnip_0.1_Baseline.zip'
+dst=out/'CAR_Turnip_0.2_FrameGuard.zip'
 tmp=out/(dst.name+'.tmp')
 with zipfile.ZipFile(tmp,'w',zipfile.ZIP_DEFLATED) as z:
     z.writestr('meta.json',json.dumps(meta,indent=2))
@@ -43,5 +45,5 @@ tmp.replace(dst)
 zip_sha=hashlib.sha256(dst.read_bytes()).hexdigest()
 (out/(dst.name+'.sha256')).write_text(zip_sha+'  '+dst.name+'\n')
 (out/'baseline-elf.txt').write_text(elf('-hW','-lW')+dyn+symbols)
-(out/'baseline-audit.json').write_text(json.dumps({'source_commit':commit,'library_sha256':digest,'zip_sha256':zip_sha,'machine':'AArch64','HMI':True,'FD735_marker':True,'load_segments':segments,'dependencies':sorted(deps),'device_test':'NOT RUN','metadata':meta},indent=2))
+(out/'baseline-audit.json').write_text(json.dumps({'source_commit':commit,'patched_tree':patched_tree,'frameguard':'opt-in, not device-tested','library_sha256':digest,'zip_sha256':zip_sha,'machine':'AArch64','HMI':True,'FD735_marker':True,'load_segments':segments,'dependencies':sorted(deps),'device_test':'NOT RUN','metadata':meta},indent=2))
 print(dst,zip_sha)

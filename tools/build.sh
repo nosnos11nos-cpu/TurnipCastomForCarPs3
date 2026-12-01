@@ -46,6 +46,14 @@ git -C "$M" checkout --detach "$BASE"
 git -C "$M" show -s --format=fuller "$BASE" "$R8" > "$OUT/revisions.txt"
 git -C "$M" diff --stat "$BASE" "$R8" > "$OUT/revision-stat.txt"
 git -C "$M" diff "$BASE" "$R8" -- src/freedreno src/vulkan src/util meson.build meson.options > "$OUT/revision-diff.patch"
+PATCH="$ROOT/patches/0001-frameguard-pipeline-timing.patch"
+git -C "$M" apply --check --index "$PATCH"
+git -C "$M" apply --index "$PATCH"
+git -C "$M" diff --cached --check
+git -C "$M" diff --cached --binary > "$OUT/car-mesa.patch"
+PATCHED_TREE=$(git -C "$M" write-tree)
+printf 'Mesa base: %s\nPatched tree: %s\n' "$BASE" "$PATCHED_TREE" > "$OUT/car-source-revision.txt"
+sha256sum "$PATCH" >> "$OUT/car-source-revision.txt"
 CROSS="$W/android-api34.ini"
 cat > "$CROSS" <<EOF
 [binaries]
@@ -98,6 +106,8 @@ diff -u <(sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' "$OUT/build-tree-dynamic.log"
 # The package gate still rejects RPATH/RUNPATH and checks HAL, dependencies and 16 KiB alignment.
 cp "$CROSS" "$OUT/baseline-cross.ini"
 { git -C "$M" show -s --format=fuller HEAD; "$BIN/clang" --version; meson --version; ninja --version; ccache --show-stats; } > "$OUT/baseline-provenance.txt"
-git -C "$M" archive --format=tar.gz -o "$OUT/baseline-mesa-source.tar.gz" HEAD
+git -C "$M" archive --format=tar.gz -o "$OUT/baseline-mesa-source.tar.gz" "$PATCHED_TREE"
+# Keep license notices alongside the import ZIP; do not change its root layout.
+git -C "$M" archive --format=zip -o "$OUT/CAR_Turnip_0.2_Licenses.zip" "$PATCHED_TREE" docs/license.rst licenses
 if [[ -d "$M/subprojects" ]]; then tar -czf "$OUT/baseline-subprojects.tar.gz" -C "$M" subprojects; fi
-python3 "$ROOT/tools/package.py" "$SO" "$OUT" "$BASE"
+python3 "$ROOT/tools/package.py" "$SO" "$OUT" "$BASE" "$PATCHED_TREE"
