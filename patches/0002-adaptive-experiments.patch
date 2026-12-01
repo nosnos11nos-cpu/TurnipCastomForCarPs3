@@ -1,0 +1,398 @@
+diff --git a/src/freedreno/vulkan/tu_queue.cc b/src/freedreno/vulkan/tu_queue.cc
+--- a/src/freedreno/vulkan/tu_queue.cc
++++ b/src/freedreno/vulkan/tu_queue.cc
+@@ -7,7 +7,19 @@
+  * Copyright © 2015 Intel Corporation
+  */
+ 
+-#include "tu_queue.h"
++#include "tu_queue.h"
++#include <cstdlib>
++#include <atomic>
++#include "util/log.h"
++#include "util/os_time.h"
++
++static bool car_frameguard_enabled() {
++   static const bool enabled = [] {
++      const char *v = std::getenv("CAR_FRAMEGUARD");
++      return v && v[0] == '1' && v[1] == '\0';
++   }();
++   return enabled;
++}
+ 
+ #include "tu_buffer.h"
+ #include "tu_cmd_buffer.h"
+@@ -410,13 +422,28 @@
+    return result;
+ }
+ 
+-static VkResult
+-queue_submit(struct vk_queue *_queue, struct vk_queue_submit *vk_submit)
++/* CPU wall time, not GPU completion. */
++struct car_queue_timer {
++   bool enabled = car_frameguard_enabled();
++   int64_t start = enabled ? os_time_get_nano() : 0;
++   ~car_queue_timer() {
++      if (!enabled) return;
++      const int64_t elapsed = os_time_get_nano() - start;
++      if (elapsed < 8000000) return;
++      static std::atomic<unsigned> budget{128};
++      unsigned n = budget.load(std::memory_order_relaxed);
++      while (n && !budget.compare_exchange_weak(n, n-1, std::memory_order_relaxed)) {}
++      if (n) mesa_log(MESA_LOG_INFO, "CAR-FrameGuard", "queue_submit elapsed_ns=%lld", (long long)elapsed);
++   }
++};
++static VkResult
++queue_submit(struct vk_queue *_queue, struct vk_queue_submit *vk_submit)
+ {
+    MESA_TRACE_FUNC();
+-   struct tu_queue *queue = list_entry(_queue, struct tu_queue, vk);
+-   struct tu_device *device = queue->device;
+-   bool u_trace_enabled = u_trace_should_process(&queue->device->trace_context);
++   car_queue_timer car_timer;
++   struct tu_queue *queue = list_entry(_queue, struct tu_queue, vk);
++   struct tu_device *device = queue->device;
++   bool u_trace_enabled = u_trace_should_process(&queue->device->trace_context);
+    struct util_dynarray dump_cmds;
+ 
+    if (vk_submit->buffer_bind_count ||
+diff --git a/src/freedreno/vulkan/tu_autotune.cc b/src/freedreno/vulkan/tu_autotune.cc
+--- a/src/freedreno/vulkan/tu_autotune.cc
++++ b/src/freedreno/vulkan/tu_autotune.cc
+@@ -3,7 +3,16 @@
+  * SPDX-License-Identifier: MIT
+  */
+ 
+-#include "tu_autotune.h"
++#include "tu_autotune.h"
++#include <cstdlib>
++
++static bool car_tilesense_enabled() {
++   static const bool enabled = [] {
++      const char *v = std::getenv("CAR_TILESENSE");
++      return v && v[0] == '1' && v[1] == '\0';
++   }();
++   return enabled;
++}
+ 
+ #include "tu_cmd_buffer.h"
+ #include "tu_cs.h"
+@@ -613,7 +622,11 @@
+        */
+       gmem_bandwidth = (gmem_bandwidth * 11 + total_draw_call_bandwidth) / 10;
+ 
+-      const bool select_sysmem = sysmem_bandwidth <= gmem_bandwidth;
++      /* Prefer GMEM when high-draw estimates are within 10%; existing
++       * eligibility checks and measured sample history are retained. */
++      const uint64_t margin = car_tilesense_enabled() &&
++         cmd_buffer->state.rp.drawcall_count > 32 ? gmem_bandwidth / 10 : 0;
++      const bool select_sysmem = sysmem_bandwidth <= gmem_bandwidth - margin;
+       if (TU_AUTOTUNE_DEBUG_LOG) {
+          const VkExtent2D *extent = &cmd_buffer->state.render_area.extent;
+          const float drawcall_bandwidth_per_sample =
+diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -7,7 +7,16 @@
+  * Copyright © 2015 Intel Corporation
+  */
+ 
+-#include "tu_cmd_buffer.h"
++#include "tu_cmd_buffer.h"
++#include <cstdlib>
++
++static bool car_statezero_enabled() {
++   static const bool enabled = [] {
++      const char *v = std::getenv("CAR_STATEZERO");
++      return v && v[0] == '1' && v[1] == '\0';
++   }();
++   return enabled;
++}
+ 
+ #include "vk_common_entrypoints.h"
+ #include "vk_log.h"
+@@ -4514,15 +4523,33 @@
+    VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);
+    struct tu_cs cs;
+ 
+-   cmd->state.max_vbs_bound = MAX2(
+-      cmd->state.max_vbs_bound, firstBinding + bindingCount);
+-
+-   if (pStrides) {
+-      vk_cmd_set_vertex_binding_strides(&cmd->vk, firstBinding, bindingCount,
+-                                        pStrides);
+-   }
+-
+-   cmd->state.vertex_buffers.iova =
++   const uint32_t previous_bound = cmd->state.max_vbs_bound;
++   cmd->state.max_vbs_bound = MAX2(
++      previous_bound, firstBinding + bindingCount);
++
++   if (pStrides) {
++      vk_cmd_set_vertex_binding_strides(&cmd->vk, firstBinding, bindingCount,
++                                        pStrides);
++   }
++
++   /* Skip regeneration only for exact address/range matches.
++    * Strides and existing dirty flags are retained. */
++   if (car_statezero_enabled() && previous_bound &&
++       previous_bound == cmd->state.max_vbs_bound &&
++       cmd->state.vertex_buffers.iova) {
++      bool same = true;
++      for (uint32_t i = 0; i < bindingCount && same; i++) {
++         struct tu_buffer *buf = pBuffers[i] ? tu_buffer_from_handle(pBuffers[i]) : NULL;
++         const uint64_t base = buf ? vk_buffer_address(&buf->vk, pOffsets[i]) : 0;
++         const uint64_t size = buf ? vk_buffer_range(&buf->vk, pOffsets[i],
++                                      pSizes ? pSizes[i] : VK_WHOLE_SIZE) : 0;
++         same = cmd->state.vb[firstBinding+i].base == base &&
++                cmd->state.vb[firstBinding+i].size == size;
++      }
++      if (same) return;
++   }
++
++   cmd->state.vertex_buffers.iova =
+       tu_cs_draw_state(&cmd->sub_cs, &cs, 4 * cmd->state.max_vbs_bound).iova;
+ 
+    for (uint32_t i = 0; i < bindingCount; i++) {
+diff --git a/src/freedreno/vulkan/tu_suballoc.cc b/src/freedreno/vulkan/tu_suballoc.cc
+--- a/src/freedreno/vulkan/tu_suballoc.cc
++++ b/src/freedreno/vulkan/tu_suballoc.cc
+@@ -20,7 +20,17 @@
+  * reallocation may happen for workloads where default size < working set size.
+  */
+ 
+-#include "tu_suballoc.h"
++#include "tu_suballoc.h"
++#include <cstdlib>
++#include <cstring>
++
++static bool car_memoryflow_enabled() {
++   static const bool enabled = [] {
++      const char *v = std::getenv("CAR_MEMORYFLOW");
++      return v && v[0] == '1' && v[1] == '\0';
++   }();
++   return enabled;
++}
+ 
+ /* Initializes a BO sub-allocator using refcounts on BOs.
+  */
+@@ -69,7 +79,17 @@
+       }
+    }
+ 
+-   uint32_t alloc_size = MAX2(size, suballoc->default_size);
++   uint32_t alloc_size = MAX2(size, suballoc->default_size);
++   /* Grow only internal pipeline slabs; retain all refcount/recycle rules. */
++   if (car_memoryflow_enabled() && suballoc->name &&
++       std::strcmp(suballoc->name, "pipeline_suballoc") == 0 &&
++       suballoc->default_size && alloc_size > suballoc->default_size &&
++       alloc_size <= 512 * 1024) {
++      uint32_t next = suballoc->default_size;
++      while (next < alloc_size) next *= 2;
++      alloc_size = next;
++      suballoc->default_size = next;
++   }
+ 
+    /* Reuse a recycled suballoc BO if we have one and it's big enough, otherwise free it. */
+    if (suballoc->cached_bo) {
+diff --git a/src/freedreno/vulkan/tu_shader.cc b/src/freedreno/vulkan/tu_shader.cc
+--- a/src/freedreno/vulkan/tu_shader.cc
++++ b/src/freedreno/vulkan/tu_shader.cc
+@@ -3,7 +3,16 @@
+  * SPDX-License-Identifier: MIT
+  */
+ 
+-#include "tu_shader.h"
++#include "tu_shader.h"
++#include <cstdlib>
++
++static bool car_shaderdna_enabled() {
++   static const bool enabled = [] {
++      const char *v = std::getenv("CAR_SHADERDNA");
++      return v && v[0] == '1' && v[1] == '\0';
++   }();
++   return enabled;
++}
+ 
+ #include "spirv/nir_spirv.h"
+ #include "util/mesa-sha1.h"
+@@ -2973,8 +2982,14 @@
+     */
+    NIR_PASS(_, nir, tu_nir_lower_ssbo_descriptor, dev);
+ 
+-   const struct ir3_shader_options options = {
+-      .api_wavesize = key->api_wavesize,
++   /* SSA cleanup after descriptor lowering, before IR3 instruction selection. */
++   if (car_shaderdna_enabled()) {
++      NIR_PASS(_, nir, nir_opt_cse);
++      NIR_PASS(_, nir, nir_opt_dce);
++   }
++
++   const struct ir3_shader_options options = {
++      .api_wavesize = key->api_wavesize,
+       .real_wavesize = key->real_wavesize,
+       .push_consts_type = shader->const_state.push_consts.type,
+       .push_consts_base = shader->const_state.push_consts.lo_dwords,
+diff --git a/src/freedreno/vulkan/tu_device.cc b/src/freedreno/vulkan/tu_device.cc
+--- a/src/freedreno/vulkan/tu_device.cc
++++ b/src/freedreno/vulkan/tu_device.cc
+@@ -7,7 +7,16 @@
+  * Copyright © 2015 Intel Corporation
+  */
+ 
+-#include "tu_device.h"
++#include "tu_device.h"
++#include <cstdlib>
++
++static bool car_shaderdna_enabled() {
++   static const bool enabled = [] {
++      const char *v = std::getenv("CAR_SHADERDNA");
++      return v && v[0] == '1' && v[1] == '\0';
++   }();
++   return enabled;
++}
+ 
+ #include "drm-uapi/drm_fourcc.h"
+ #include "fdl/freedreno_layout.h"
+@@ -73,9 +82,11 @@
+    _mesa_sha1_update(&ctx, &family, sizeof(family));
+    _mesa_sha1_update(&ctx, &driver_flags, sizeof(driver_flags));
+    _mesa_sha1_update(&ctx, &device->uche_trap_base, sizeof(device->uche_trap_base));
+-   _mesa_sha1_final(&ctx, sha1);
+-
+-   memcpy(uuid, sha1, VK_UUID_SIZE);
++   const bool car_dna = car_shaderdna_enabled();
++   if (car_dna) _mesa_sha1_update(&ctx, &car_dna, sizeof(car_dna));
++   _mesa_sha1_final(&ctx, sha1);
++
++   memcpy(uuid, sha1, VK_UUID_SIZE);
+    return 0;
+ }
+ 
+diff --git a/src/freedreno/vulkan/tu_pipeline.cc b/src/freedreno/vulkan/tu_pipeline.cc
+--- a/src/freedreno/vulkan/tu_pipeline.cc
++++ b/src/freedreno/vulkan/tu_pipeline.cc
+@@ -1599,14 +1599,25 @@
+    _mesa_sha1_final(&ctx, hash);
+ }
+ 
+-static struct tu_shader *
+-tu_pipeline_cache_lookup(struct vk_pipeline_cache *cache,
+-                         const void *key_data, size_t key_size,
+-                         bool *application_cache_hit)
+-{
+-   struct vk_pipeline_cache_object *object =
+-      vk_pipeline_cache_lookup_object(cache, key_data, key_size,
+-                                      &tu_shader_ops, application_cache_hit);
++static bool car_cachefusion_enabled() {
++   static const bool enabled = [] {
++      const char *v = std::getenv("CAR_CACHEFUSION");
++      return v && v[0] == '1' && v[1] == '\0';
++   }();
++   return enabled;
++}
++static struct tu_shader *
++tu_pipeline_cache_lookup(struct vk_pipeline_cache *cache,
++                         const void *key_data, size_t key_size,
++                         bool *application_cache_hit,
++                         struct vk_pipeline_cache *shared)
++{
++   struct vk_pipeline_cache_object *object =
++      vk_pipeline_cache_lookup_object(cache, key_data, key_size,
++                                      &tu_shader_ops, application_cache_hit);
++   if (!object && car_cachefusion_enabled() && shared != cache)
++      object = vk_pipeline_cache_lookup_object(shared, key_data, key_size,
++                                               &tu_shader_ops, NULL);
+    if (object)
+       return container_of(object, struct tu_shader, base);
+    else
+@@ -1614,11 +1625,23 @@
+ }
+ 
+ static struct tu_shader *
+-tu_pipeline_cache_insert(struct vk_pipeline_cache *cache,
+-                         struct tu_shader *shader)
+-{
+-   struct vk_pipeline_cache_object *object =
+-      vk_pipeline_cache_add_object(cache, &shader->base);
++tu_pipeline_cache_insert(struct vk_pipeline_cache *cache,
++                         struct tu_shader *shader, struct tu_device *dev)
++{
++   struct vk_pipeline_cache_object *object =
++      vk_pipeline_cache_add_object(cache, &shader->base);
++   /* Bounded promotion into existing device RAM cache, full Mesa key. */
++   if (car_cachefusion_enabled() && cache != dev->mem_cache) {
++      static std::atomic<unsigned> budget{1024};
++      unsigned n = budget.load(std::memory_order_relaxed);
++      while (n && !budget.compare_exchange_weak(n, n-1, std::memory_order_relaxed)) {}
++      if (n) {
++         struct vk_pipeline_cache_object *promoted =
++            vk_pipeline_cache_add_object(dev->mem_cache,
++                                         vk_pipeline_cache_object_ref(object));
++         vk_pipeline_cache_object_unref(&dev->vk, promoted);
++      }
++   }
+    return container_of(object, struct tu_shader, base);
+ }
+ 
+@@ -1959,7 +1982,7 @@
+             shaders[stage] =
+                tu_pipeline_cache_lookup(builder->cache, &shader_sha1,
+                                         sizeof(shader_sha1),
+-                                        &shader_application_cache_hit);
++                                        &shader_application_cache_hit, builder->device->mem_cache);
+             if (!shaders[stage]) {
+                cache_hit = false;
+                break;
+@@ -2032,7 +2055,7 @@
+          if (!nir[stage])
+             continue;
+ 
+-         shaders[stage] = tu_pipeline_cache_insert(builder->cache, shaders[stage]);
++         shaders[stage] = tu_pipeline_cache_insert(builder->cache, shaders[stage], builder->device);
+       }
+    }
+ 
+@@ -4869,10 +4892,10 @@
+    if (!executable_info) {
+       shader =
+          tu_pipeline_cache_lookup(cache, pipeline_sha1, sizeof(pipeline_sha1),
+-                                  &application_cache_hit);
+-   }
+-
+-   if (application_cache_hit && cache != dev->mem_cache) {
++                                  &application_cache_hit, dev->mem_cache);
++   }
++
++   if (application_cache_hit && cache != dev->mem_cache) {
+       pipeline_feedback.flags |=
+          VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT;
+    }
+@@ -4901,7 +4924,7 @@
+          goto fail;
+       }
+ 
+-      shader = tu_pipeline_cache_insert(cache, shader);
++      shader = tu_pipeline_cache_insert(cache, shader, dev);
+    }
+ 
+    pipeline_feedback.duration = os_time_get_nano() - pipeline_start;
+diff --git a/src/util/disk_cache.c b/src/util/disk_cache.c
+--- a/src/util/disk_cache.c
++++ b/src/util/disk_cache.c
+@@ -87,7 +87,14 @@
+     * The queue will resize automatically when it's full, so adding new jobs
+     * doesn't stall.
+     */
+-   return util_queue_init(&cache->cache_queue, "disk$", 32, 4,
++   /* Startup worker budget from emulator-provided thermal state. */
++   unsigned workers = 4;
++   const char *car_thermal = getenv("CAR_THERMALBALANCE");
++   const char *car_hot = getenv("CAR_THERMAL_HOT");
++   if (car_thermal && strcmp(car_thermal, "1") == 0 &&
++       car_hot && strcmp(car_hot, "1") == 0)
++      workers = 1;
++   return util_queue_init(&cache->cache_queue, "disk$", 32, workers,
+                           UTIL_QUEUE_INIT_RESIZE_IF_FULL |
+                           UTIL_QUEUE_INIT_USE_MINIMUM_PRIORITY |
+                           UTIL_QUEUE_INIT_SET_FULL_THREAD_AFFINITY, NULL);

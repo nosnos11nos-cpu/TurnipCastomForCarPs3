@@ -23,3 +23,9 @@ Output: ~/car-turnip-work/out/
 - No changes to Vulkan results, feature bits, synchronization, shader generation or GMEM. This is diagnostic work, not a stall fix or measured optimization.
 - CI will verify patch application, compile ARM64 and retain original packaging gates plus a diagnostic marker, patched source tree/archive and license notices. CI and physical tests pending at commit time.
 - CacheFusion, TileSense, StateZero, MemoryFlow, ShaderDNA, ThermalBalance, RSX Direct: not implemented in this repository yet.
+
+- Stage 2 run #5 SUCCESS: SHA-256 4114d9b4c52a2fe658e9e859b7140766f6b902234ac8c3e12a310931695edc97. https://github.com/nosnos11nos-cpu/TurnipCastomForCarPs3/actions/runs/46647065408
+
+## Stage 3 — Adaptive experimental 0.3
+
+FrameGuard: bounded CPU queue submission timing. CacheFusion: shared RAM cache fallback and bounded promotion using Mesa cache keys. TileSense: GMEM margin on high draw-count passes with history. StateZero: exact repeated vertex binding address/range skip; stride update retained. MemoryFlow: bounded adaptive internal pipeline slab. ShaderDNA: CSE/DCE before IR3 with separate physical cache UUID. ThermalBalance: startup disk cache worker budget based on caller-supplied thermal state, not continuous monitoring. RSX Direct: optional emulator-side header only; CAR Mobile integration not yet performed. All switches default off. No runtime tests, no FPS claims. CI pending.
