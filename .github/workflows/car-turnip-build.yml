@@ -1,0 +1,57 @@
+name: CAR Turnip Android baseline
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/car-turnip-build.yml'
+      - 'tools/build.sh'
+      - 'tools/package.py'
+permissions:
+  contents: read
+concurrency:
+  group: car-turnip-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/car-turnip-work/ccache
+          key: car-turnip-r29-api34-${{ github.run_id }}
+          restore-keys: car-turnip-r29-api34-
+      - name: Compile and validate new ARM64 library
+        run: |
+          set -o pipefail
+          bash -n tools/build.sh
+          python3 -m py_compile tools/package.py
+          bash tools/build.sh 2>&1 | tee build.log
+      - name: Upload importable baseline
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CAR-Turnip-Baseline
+          path: |
+            ~/car-turnip-work/out/CAR_Turnip_0.1_Baseline.zip
+            ~/car-turnip-work/out/CAR_Turnip_0.1_Baseline.zip.sha256
+            ~/car-turnip-work/out/baseline-audit.json
+          if-no-files-found: error
+      - name: Upload sources and provenance
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CAR-Turnip-Sources
+          path: ~/car-turnip-work/out/
+          if-no-files-found: error
+      - name: Upload build evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CAR-Turnip-Build-Logs
+          path: |
+            build.log
+            ~/car-turnip-work/out/*.log
+            ~/car-turnip-work/build-baseline-api34/meson-logs/meson-log.txt
+          if-no-files-found: warn
