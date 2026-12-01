@@ -1,0 +1,16 @@
+# CAR Turnip 0.1 — Stage 1 CI
+
+Target: POCO F6 / Adreno 735 / Android 14 ARM64 / CAR Mobile.
+
+Baseline uses Mesa 5ac41be6777ce7106645d83c08a3f65b54e43d16; compare with e9a83d530cce5505c605d906477753021ef4a368. NDK r29, API 34, 3 build jobs, ccache. No GPU parameter, IR3, GMEM, synchronization or feature-flag changes. Exact KIMCHI R8 patches not recovered. Original R8 ZIP is retained locally, not redistributed here.
+
+- Build and static packaging scripts: committed.
+- GitHub Actions compilation: pending workflow creation and execution.
+- Runtime Vulkan capabilities, CTS and POCO F6 benchmarks: NOT RUN.
+- Diagnostic integration: deferred until a successful baseline.
+- No FPS or stability improvement claimed.
+
+After a successful Actions run, download the CAR-Turnip-Baseline artifact and extract CAR_Turnip_0.1_Baseline.zip. Keep the original R8 for rollback. Static gates do not establish device compatibility.
+
+Build command: bash tools/build.sh
+Output: ~/car-turnip-work/out/
