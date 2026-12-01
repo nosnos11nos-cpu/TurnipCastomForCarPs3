@@ -69,7 +69,9 @@ c_link_args = ['-Wl,-z,max-page-size=16384']
 cpp_link_args = ['-Wl,-z,max-page-size=16384']
 EOF
 B="$W/build-baseline-api34"
-OPTS=(-Dbuildtype=release -Db_lto=false -Dplatforms=android "-Dplatform-sdk-version=$API" -Dandroid-stub=true -Dandroid-libbacktrace=disabled -Dandroid-libperfetto=disabled -Degl=disabled -Dgallium-drivers= -Dvulkan-drivers=freedreno -Dfreedreno-kmds=kgsl -Dllvm=disabled)
+# NDK Clang rejects upstream C++ list-initialization narrowing by default.
+# Retain the diagnostic as a warning; do not change the upstream source or field widths.
+OPTS=(-Dcpp_args=-Wno-error=c++11-narrowing -Dbuildtype=release -Db_lto=false -Dplatforms=android "-Dplatform-sdk-version=$API" -Dandroid-stub=true -Dandroid-libbacktrace=disabled -Dandroid-libperfetto=disabled -Degl=disabled -Dgallium-drivers= -Dvulkan-drivers=freedreno -Dfreedreno-kmds=kgsl -Dllvm=disabled)
 if [[ -f "$B/build.ninja" ]]; then
   meson setup --reconfigure "$B" "${OPTS[@]}" |& tee "$OUT/baseline-configure.log"
 else
