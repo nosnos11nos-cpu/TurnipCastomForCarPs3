@@ -9,7 +9,7 @@ mkdir -p "$W/out" "$W/mesa" "$W/empty-pkgconfig"
 OUT="$W/out"
 exec 9>"$W/build.lock"; flock -n 9
 export CCACHE_DIR="$W/ccache" CMAKE_BUILD_PARALLEL_LEVEL=3 MAKEFLAGS=-j3
-packages=(git curl ca-certificates unzip build-essential clang ninja-build ccache pkg-config flex bison python3 python3-venv python3-pip python3-mako python3-yaml python3-packaging binutils)
+packages=(git curl ca-certificates unzip build-essential clang ninja-build ccache pkg-config flex bison python3 python3-venv python3-pip python3-mako python3-yaml python3-packaging binutils glslang-tools spirv-tools)
 missing=()
 for p in "${packages[@]}"; do
   if ! dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -qx 'install ok installed'; then missing+=("$p"); fi
