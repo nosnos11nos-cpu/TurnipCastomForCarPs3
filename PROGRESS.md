@@ -6,7 +6,8 @@ Baseline uses Mesa 5ac41be6777ce7106645d83c08a3f65b54e43d16; compare with e9a83d
 
 - Build and static packaging scripts: committed.
 - GitHub Actions compilation: run #1 failed at missing glslangValidator (fixed in 7ead58b); run #2 reached native Turnip C++ compilation but failed on Clang list-initialization narrowing. Run #3 uses -Wno-error=c++11-narrowing (34f1eb2), preserving warnings and source field widths. This is a build compatibility workaround, not a GPU optimization; narrowing warnings need review and runtime testing. No successful driver yet.
-- Run #3: 888/888 Ninja targets compiled and linked; package gate rejected the build-tree ELF RUNPATH. Run #4 uses Meson staged installation and verifies NEEDED entries did not change; the original strict packaging gates remain active (4b718cb). No importable driver has yet passed all gates.
+- Run #3: 888/888 Ninja targets compiled and linked; package gate rejected the build-tree ELF RUNPATH. Run #4 uses Meson staged installation and verifies NEEDED entries did not change; the original strict packaging gates remain active (4b718cb). Run #3 did not produce an importable driver.
+- Run #4: SUCCESS. All 888 Ninja tasks, Meson install, strict ELF gates and ZIP packaging passed. Build commit 4b718cb5bf059d5f342033ebd21230a238e8fbe0. Driver ZIP SHA-256: 43a7608dd6855d3bda66962ce595c7015632220ed06dd3ed7e0bce033025c6bc. Artifact: https://github.com/nosnos11nos-cpu/TurnipCastomForCarPs3/actions/runs/46643321368/artifacts/15487425235
 - Runtime Vulkan capabilities, CTS and POCO F6 benchmarks: NOT RUN.
 - Diagnostic integration: deferred until a successful baseline.
 - No FPS or stability improvement claimed.
