@@ -6,6 +6,7 @@ Baseline uses Mesa 5ac41be6777ce7106645d83c08a3f65b54e43d16; compare with e9a83d
 
 - Build and static packaging scripts: committed.
 - GitHub Actions compilation: run #1 failed at missing glslangValidator (fixed in 7ead58b); run #2 reached native Turnip C++ compilation but failed on Clang list-initialization narrowing. Run #3 uses -Wno-error=c++11-narrowing (34f1eb2), preserving warnings and source field widths. This is a build compatibility workaround, not a GPU optimization; narrowing warnings need review and runtime testing. No successful driver yet.
+- Run #3: 888/888 Ninja targets compiled and linked; package gate rejected the build-tree ELF RUNPATH. Run #4 uses Meson staged installation and verifies NEEDED entries did not change; the original strict packaging gates remain active (4b718cb). No importable driver has yet passed all gates.
 - Runtime Vulkan capabilities, CTS and POCO F6 benchmarks: NOT RUN.
 - Diagnostic integration: deferred until a successful baseline.
 - No FPS or stability improvement claimed.
