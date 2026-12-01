@@ -79,8 +79,23 @@ else
 fi
 meson configure "$B" > "$OUT/baseline-meson-options.txt"
 meson compile -C "$B" -j 3 |& tee "$OUT/baseline-build.log"
-SO="$B/src/freedreno/vulkan/libvulkan_freedreno.so"
+# Package the installed library, not the build-tree ELF with Meson RUNPATH.
+BUILD_SO="$B/src/freedreno/vulkan/libvulkan_freedreno.so"
+test -s "$BUILD_SO"
+STAGE=$(mktemp -d "$W/install-baseline.XXXXXX")
+trap 'rm -rf "$STAGE"' EXIT
+readelf -dW "$BUILD_SO" > "$OUT/build-tree-dynamic.log"
+meson install -C "$B" --no-rebuild --destdir "$STAGE" |& tee "$OUT/baseline-install.log"
+mapfile -t libs < <(find "$STAGE" -type f -name libvulkan_freedreno.so)
+if [[ ${#libs[@]} != 1 ]]; then
+  printf 'Expected exactly one installed Turnip library, found %s\n' "${#libs[@]}" >&2
+  exit 1
+fi
+SO="${libs[0]}"
 test -s "$SO"
+readelf -dW "$SO" > "$OUT/installed-dynamic.log"
+diff -u <(sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' "$OUT/build-tree-dynamic.log" | sort) <(sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' "$OUT/installed-dynamic.log" | sort)
+# The package gate still rejects RPATH/RUNPATH and checks HAL, dependencies and 16 KiB alignment.
 cp "$CROSS" "$OUT/baseline-cross.ini"
 { git -C "$M" show -s --format=fuller HEAD; "$BIN/clang" --version; meson --version; ninja --version; ccache --show-stats; } > "$OUT/baseline-provenance.txt"
 git -C "$M" archive --format=tar.gz -o "$OUT/baseline-mesa-source.tar.gz" HEAD
