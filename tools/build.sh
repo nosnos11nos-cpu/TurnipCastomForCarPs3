@@ -52,11 +52,14 @@ git -C "$M" apply --index "$PATCH"
 PATCH2="$ROOT/patches/0002-adaptive-experiments.patch"
 git -C "$M" apply --check --index "$PATCH2"
 git -C "$M" apply --index "$PATCH2"
+PATCH3="$ROOT/patches/0003-queue-kgsl-stability.patch"
+git -C "$M" apply --check --index "$PATCH3"
+git -C "$M" apply --index "$PATCH3"
 git -C "$M" diff --cached --check
 git -C "$M" diff --cached --binary > "$OUT/car-mesa.patch"
 PATCHED_TREE=$(git -C "$M" write-tree)
 printf 'Mesa base: %s\nPatched tree: %s\n' "$BASE" "$PATCHED_TREE" > "$OUT/car-source-revision.txt"
-sha256sum "$PATCH" "$PATCH2" >> "$OUT/car-source-revision.txt"
+sha256sum "$PATCH" "$PATCH2" "$PATCH3" >> "$OUT/car-source-revision.txt"
 CROSS="$W/android-api34.ini"
 cat > "$CROSS" <<EOF
 [binaries]
@@ -111,6 +114,6 @@ cp "$CROSS" "$OUT/baseline-cross.ini"
 { git -C "$M" show -s --format=fuller HEAD; "$BIN/clang" --version; meson --version; ninja --version; ccache --show-stats; } > "$OUT/baseline-provenance.txt"
 git -C "$M" archive --format=tar.gz -o "$OUT/baseline-mesa-source.tar.gz" "$PATCHED_TREE"
 # Keep license notices alongside the import ZIP; do not change its root layout.
-git -C "$M" archive --format=zip -o "$OUT/CAR_Turnip_0.3_Licenses.zip" "$PATCHED_TREE" docs/license.rst licenses
+git -C "$M" archive --format=zip -o "$OUT/CAR_Turnip_0.4_Licenses.zip" "$PATCHED_TREE" docs/license.rst licenses
 if [[ -d "$M/subprojects" ]]; then tar -czf "$OUT/baseline-subprojects.tar.gz" -C "$M" subprojects; fi
 python3 "$ROOT/tools/package.py" "$SO" "$OUT" "$BASE" "$PATCHED_TREE"

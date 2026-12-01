@@ -33,12 +33,12 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: CAR-Turnip-Adaptive
+          name: CAR-Turnip-Stability
           path: |
-            ~/car-turnip-work/out/CAR_Turnip_0.3_Adaptive.zip
-            ~/car-turnip-work/out/CAR_Turnip_0.3_Adaptive.zip.sha256
+            ~/car-turnip-work/out/CAR_Turnip_0.4_Stability.zip
+            ~/car-turnip-work/out/CAR_Turnip_0.4_Stability.zip.sha256
             ~/car-turnip-work/out/baseline-audit.json
-            ~/car-turnip-work/out/CAR_Turnip_0.3_Licenses.zip
+            ~/car-turnip-work/out/CAR_Turnip_0.4_Licenses.zip
             ~/car-turnip-work/out/car-source-revision.txt
           if-no-files-found: error
       - name: Upload sources and provenance

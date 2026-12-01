@@ -15,7 +15,7 @@ diff --git a/src/freedreno/vulkan/tu_queue.cc b/src/freedreno/vulkan/tu_queue.cc
 +static bool car_frameguard_enabled() {
 +   static const bool enabled = [] {
 +      const char *v = std::getenv("CAR_FRAMEGUARD");
-+      return v && v[0] == '1' && v[1] == '\0';
++      return !v || (v[0] == '1' && v[1] == '\0');
 +   }();
 +   return enabled;
 +}
@@ -35,8 +35,8 @@ diff --git a/src/freedreno/vulkan/tu_queue.cc b/src/freedreno/vulkan/tu_queue.cc
 +   ~car_queue_timer() {
 +      if (!enabled) return;
 +      const int64_t elapsed = os_time_get_nano() - start;
-+      if (elapsed < 8000000) return;
-+      static std::atomic<unsigned> budget{128};
++      if (elapsed < 25000000) return;
++      static std::atomic<unsigned> budget{64};
 +      unsigned n = budget.load(std::memory_order_relaxed);
 +      while (n && !budget.compare_exchange_weak(n, n-1, std::memory_order_relaxed)) {}
 +      if (n) mesa_log(MESA_LOG_INFO, "CAR-FrameGuard", "queue_submit elapsed_ns=%lld", (long long)elapsed);

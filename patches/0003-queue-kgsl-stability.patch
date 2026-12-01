@@ -1,0 +1,164 @@
+diff --git a/src/freedreno/vulkan/tu_queue.cc b/src/freedreno/vulkan/tu_queue.cc
+--- a/src/freedreno/vulkan/tu_queue.cc
++++ b/src/freedreno/vulkan/tu_queue.cc
+@@ -344,9 +344,11 @@
+ 
+    pthread_mutex_lock(&device->submit_mutex);
+ 
+-   void *submit = tu_submit_create(device);
+-   if (!submit)
+-      return VK_ERROR_OUT_OF_HOST_MEMORY;
++   void *submit = tu_submit_create(device);
++   if (!submit) {
++      pthread_mutex_unlock(&device->submit_mutex);
++      return VK_ERROR_OUT_OF_HOST_MEMORY;
++   }
+ 
+    for (uint32_t i = 0; i < vk_submit->buffer_bind_count; i++) {
+       const VkSparseBufferMemoryBindInfo *bind = &vk_submit->buffer_binds[i];
+@@ -439,9 +441,11 @@
+    uint32_t cmdbuf_count = vk_submit->command_buffer_count;
+ 
+    VkResult result =
+-      tu_insert_dynamic_cmdbufs(device, &cmd_buffers, &cmdbuf_count);
+-   if (result != VK_SUCCESS)
+-      return result;
++      tu_insert_dynamic_cmdbufs(device, &cmd_buffers, &cmdbuf_count);
++   if (result != VK_SUCCESS) {
++      pthread_mutex_unlock(&device->submit_mutex);
++      return result;
++   }
+ 
+    bool has_trace_points = false;
+    static_assert(offsetof(struct tu_cmd_buffer, vk) == 0,
+@@ -453,20 +457,29 @@
+ 
+    struct tu_u_trace_submission_data *u_trace_submission_data = NULL;
+ 
+-   void *submit = tu_submit_create(device);
+-   if (!submit)
+-      goto fail_create_submit;
+-
+-   result = resolve_vis_stream_patchpoints(queue, submit, &dump_cmds,
+-                                           cmd_buffers, cmdbuf_count);
+-   if (result != VK_SUCCESS)
+-      goto out;
+-
+-   result = resolve_cb_control_patchpoints(queue, submit, &dump_cmds,
+-                                           cmd_buffers, cmdbuf_count);
+-
+-   if (result != VK_SUCCESS)
+-      goto out;
++   void *submit = tu_submit_create(device);
++   if (!submit) {
++      result = VK_ERROR_OUT_OF_HOST_MEMORY;
++      pthread_mutex_unlock(&device->submit_mutex);
++      goto fail_create_submit;
++   }
++
++   result = resolve_vis_stream_patchpoints(queue, submit, &dump_cmds,
++                                           cmd_buffers, cmdbuf_count);
++   if (result != VK_SUCCESS) {
++      pthread_mutex_unlock(&device->submit_mutex);
++      util_dynarray_fini(&dump_cmds);
++      goto out;
++   }
++
++   result = resolve_cb_control_patchpoints(queue, submit, &dump_cmds,
++                                           cmd_buffers, cmdbuf_count);
++
++   if (result != VK_SUCCESS) {
++      pthread_mutex_unlock(&device->submit_mutex);
++      util_dynarray_fini(&dump_cmds);
++      goto out;
++   }
+ 
+    if (has_trace_points) {
+       tu_u_trace_submission_data_create(
+diff --git a/src/freedreno/vulkan/tu_knl_kgsl.cc b/src/freedreno/vulkan/tu_knl_kgsl.cc
+--- a/src/freedreno/vulkan/tu_knl_kgsl.cc
++++ b/src/freedreno/vulkan/tu_knl_kgsl.cc
+@@ -3,7 +3,36 @@
+  * SPDX-License-Identifier: MIT
+  */
+ 
+-#include "tu_knl.h"
++#include "tu_knl.h"
++#include <atomic>
++#include <cstdlib>
++#include "util/log.h"
++#include "util/os_time.h"
++
++/* Diagnostic build: opt out with CAR_FRAMEGUARD=0 before Vulkan initialization. */
++struct car_kgsl_timer {
++   const char *kind;
++   bool enabled;
++   int64_t start;
++   static bool is_enabled() {
++      static const bool enabled = [] {
++         const char *v = std::getenv("CAR_FRAMEGUARD");
++         return !v || (v[0] == '1' && v[1] == '\0');
++      }();
++      return enabled;
++   }
++   explicit car_kgsl_timer(const char *k)
++      : kind(k), enabled(is_enabled()), start(enabled ? os_time_get_nano() : 0) {}
++   ~car_kgsl_timer() {
++      if (!enabled) return;
++      const int64_t elapsed = os_time_get_nano() - start;
++      if (elapsed < 25000000) return;
++      static std::atomic<unsigned> budget{64};
++      unsigned n = budget.load(std::memory_order_relaxed);
++      while (n && !budget.compare_exchange_weak(n, n-1, std::memory_order_relaxed)) {}
++      if (n) mesa_log(MESA_LOG_INFO, "CAR-FrameGuard", "kgsl_%s elapsed_ns=%lld", kind, (long long)elapsed);
++   }
++};
+ 
+ #include <errno.h>
+ #include <fcntl.h>
+@@ -744,9 +773,11 @@
+ kgsl_queue_wait_fence(struct tu_queue *queue, uint32_t fence,
+                       uint64_t timeout_ns)
+ {
+-   uint64_t abs_timeout_ns = os_time_get_nano() + timeout_ns;
+-
+-   return wait_timestamp_safe(queue->device->fd, queue->msm_queue_id,
++   car_kgsl_timer timer("queue_fence");
++   /* Preserve the infinite-wait sentinel and saturate on signed overflow. */
++   uint64_t abs_timeout_ns = os_time_get_absolute_timeout(timeout_ns);
++
++   return wait_timestamp_safe(queue->device->fd, queue->msm_queue_id,
+                               fence, abs_timeout_ns);
+ }
+ 
+@@ -815,7 +846,7 @@
+ }
+ 
+ #define kgsl_syncobj_foreach_state(syncobjs, filter) \
+-   for (uint32_t i = 0; sync = syncobjs[i], i < count; i++) \
++   for (uint32_t i = 0; i < count && (sync = syncobjs[i], true); i++) \
+       if (sync->state == filter)
+ 
+ static VkResult
+@@ -1112,7 +1143,8 @@
+    if (wait_flags & VK_SYNC_WAIT_PENDING)
+       return VK_SUCCESS;
+ 
+-   return kgsl_syncobj_wait(device, &s->syncobj, abs_timeout_ns);
++   car_kgsl_timer timer("sync_wait");
++   return kgsl_syncobj_wait(device, &s->syncobj, abs_timeout_ns);
+ }
+ 
+ static VkResult
+@@ -1127,8 +1159,9 @@
+    if (wait_flags & VK_SYNC_WAIT_PENDING)
+       return VK_SUCCESS;
+ 
+-   if (wait_flags & VK_SYNC_WAIT_ANY) {
+-      struct kgsl_syncobj *syncobjs[wait_count];
++   car_kgsl_timer timer("sync_wait_many");
++   if (wait_flags & VK_SYNC_WAIT_ANY) {
++      struct kgsl_syncobj *syncobjs[wait_count];
+       for (uint32_t i = 0; i < wait_count; i++) {
+          syncobjs[i] =
+             &container_of(waits[i].sync, struct vk_kgsl_syncobj, vk)->syncobj;

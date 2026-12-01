@@ -22,7 +22,7 @@ diff --git a/src/freedreno/vulkan/tu_pipeline.cc b/src/freedreno/vulkan/tu_pipel
 +{
 +   static const bool enabled = [] {
 +      const char *value = std::getenv("CAR_FRAMEGUARD");
-+      return value && value[0] == '1' && value[1] == '\0';
++      return !value || (value[0] == '1' && value[1] == '\0');
 +   }();
 +   return enabled;
 +}
@@ -31,11 +31,11 @@ diff --git a/src/freedreno/vulkan/tu_pipeline.cc b/src/freedreno/vulkan/tu_pipel
 +car_frameguard_pipeline(const char *kind, int64_t start, VkResult result)
 +{
 +   const int64_t elapsed = os_time_get_nano() - start;
-+   if (elapsed < 8000000)
++   if (elapsed < 25000000)
 +      return;
 +
 +   /* Bound synchronous logging across all threads and both pipeline types. */
-+   static std::atomic<unsigned> remaining{128};
++   static std::atomic<unsigned> remaining{64};
 +   unsigned n = remaining.load(std::memory_order_relaxed);
 +   while (n && !remaining.compare_exchange_weak(n, n - 1,
 +                                                std::memory_order_relaxed)) {}

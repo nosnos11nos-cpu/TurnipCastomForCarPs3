@@ -29,3 +29,8 @@ Output: ~/car-turnip-work/out/
 ## Stage 3 — Adaptive experimental 0.3
 
 FrameGuard: bounded CPU queue submission timing. CacheFusion: shared RAM cache fallback and bounded promotion using Mesa cache keys. TileSense: GMEM margin on high draw-count passes with history. StateZero: exact repeated vertex binding address/range skip; stride update retained. MemoryFlow: bounded adaptive internal pipeline slab. ShaderDNA: CSE/DCE before IR3 with separate physical cache UUID. ThermalBalance: startup disk cache worker budget based on caller-supplied thermal state, not continuous monitoring. RSX Direct: optional emulator-side header only; CAR Mobile integration not yet performed. All switches default off. No runtime tests, no FPS claims. CI pending.
+
+Run #6 SUCCESS: 0.3 SHA-256 721c7e40036d09210bc5ae89a7bc3e09bf8284467fae4d34feebff10219f2326; artifact https://github.com/nosnos11nos-cpu/TurnipCastomForCarPs3/actions/runs/46648391516/artifacts/15488167607
+
+## 0.4 Stability
+User reports frequent freezes/stutter; game, version and trace not yet identified. Fix queue submit mutex leaks on error paths, return OOM on failed submit allocation, avoid KGSL infinite timeout overflow and out-of-bounds sync iterator access. Default enable bounded FrameGuard slow-call diagnostic (25ms, max 64 records per pipeline/queue/KGSL group); disable with CAR_FRAMEGUARD=0 before Vulkan. Other experiments remain off. CI pending. No claim these are the cause of observed freezes or that FPS improved.
